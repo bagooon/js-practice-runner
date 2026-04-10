@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>簡易 JavaScript 実行検証環境</title>
+  <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: #f7f7f8;
+      color: #222;
+    }
+
+    .app {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 24px;
+    }
+
+    h1 {
+      margin: 0 0 16px;
+      font-size: 24px;
+    }
+
+    p {
+      margin: 0 0 16px;
+      color: #555;
+      line-height: 1.6;
+    }
+
+    .panel {
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 12px;
+      padding: 16px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+    }
+
+    .editor,
+    .output {
+      width: 100%;
+      min-height: 360px;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      padding: 12px;
+      font-family: Consolas, Monaco, monospace;
+      font-size: 14px;
+      line-height: 1.6;
+      resize: vertical;
+      background: #fcfcfc;
+    }
+
+    .output {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .actions {
+      display: flex;
+      gap: 12px;
+      margin: 16px 0;
+      flex-wrap: wrap;
+    }
+
+    button {
+      border: none;
+      border-radius: 8px;
+      padding: 10px 16px;
+      font-size: 14px;
+      cursor: pointer;
+      background: #2563eb;
+      color: #fff;
+    }
+
+    button.secondary {
+      background: #6b7280;
+    }
+
+    .favorite-button {
+      background: #ffffff;
+      border: 1px solid #d1d5db;
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    .favorite-off {
+      color: #d1d5db;
+    }
+
+    .favorite-on {
+      color: #f6ad3c;
+    }
+
+    button.danger {
+      background: #dc2626;
+    }
+
+    .section-title {
+      margin: 0 0 8px;
+      font-size: 16px;
+      font-weight: 700;
+    }
+
+    .result-type {
+      margin: 0 0 0 8px;
+      font-size: 13px;
+      color: #666;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+
+    .history-panel {
+      margin-top: 16px;
+    }
+
+    .history-table-wrap {
+      height: 400px;
+      overflow-y: auto;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      background: #fff;
+    }
+
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      font-size: 14px;
+    }
+
+    .history-header,
+    .history-item {
+      display: grid;
+      grid-template-columns: 220px minmax(0, 1fr) 70px 90px;
+      gap: 0;
+      align-items: center;
+    }
+
+    .history-header {
+      position: sticky;
+      top: 0;
+      background: #f9fafb;
+      z-index: 1;
+      border-bottom: 1px solid #eee;
+    }
+
+    .history-header-cell,
+    .history-cell {
+      padding: 10px 12px;
+      text-align: left;
+    }
+
+    .history-header-cell {
+      font-weight: 700;
+    }
+
+    .history-item {
+      cursor: pointer;
+      border-bottom: 1px solid #eee;
+      background: #fff;
+    }
+
+    .history-item:hover {
+      background: #f3f4f6;
+    }
+
+    .history-row-enter-active,
+    .history-row-leave-active,
+    .history-row-move {
+      transition: opacity 220ms ease, transform 220ms ease;
+    }
+
+    .history-row-enter-from,
+    .history-row-leave-to {
+      opacity: 0;
+      transform: translateY(-12px);
+    }
+
+    .history-row-leave-active {
+      pointer-events: none;
+    }
+
+    .history-first-line {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .history-empty {
+      padding: 16px;
+      color: #666;
+    }
+
+    .delete-button {
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    @media (max-width: 800px) {
+      .grid {
+        grid-template-columns: 1fr;
+      }
+
+      .history-header,
+      .history-item {
+        grid-template-columns: 1.4fr minmax(0, 1fr) 64px 84px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div id="app" class="app">
+    <h1>簡易 JavaScript 実行検証環境</h1>
+    <p>
+      テキストエリアに JavaScript を書いて「実行」を押すと、コードを実行します。
+      <code>console.log()</code> の内容と、最後の評価結果、エラーを表示します。
+    </p>
+
+    <div class="grid">
+      <div class="panel">
+        <div class="section-title">スクリプト</div>
+        <textarea
+          v-model="script"
+          class="editor"
+          spellcheck="false"
+          @keydown="handleTab"
+        ></textarea>
+
+        <div class="actions">
+          <button @click="runScript">実行</button>
+          <button class="secondary" @click="resetScript">初期コードに戻す</button>
+          <button class="secondary" @click="clearOutput">出力クリア</button>
+        </div>
+      </div>
+
+      <div class="panel">
+        <div class="section-title">結果<span class="result-type">{{ status }}</span></div>
+        <div class="output">{{ output }}</div>
+      </div>
+    </div>
+
+    <div class="panel history-panel">
+      <div style="margin-bottom: 8px;">
+        <label style="font-size: 14px; cursor: pointer;">
+          <input type="checkbox" v-model="showFavoritesOnly" />
+          お気に入りのみ表示
+        </label>
+      </div>
+      <div class="section-title">実行履歴</div>
+      <div class="history-table-wrap" v-if="filteredHistoryList.length">
+        <div class="history-list">
+          <div class="history-header">
+            <div class="history-header-cell">実行日時</div>
+            <div class="history-header-cell">コード</div>
+            <div class="history-header-cell">お気入</div>
+            <div class="history-header-cell">操作</div>
+          </div>
+          <transition-group name="history-row" tag="div">
+            <div
+              v-for="item in filteredHistoryList"
+              :key="item.id"
+              class="history-item"
+              @click="loadHistory(item)"
+              :title="item.script"
+            >
+              <div class="history-cell">{{ formatDate(item.executedAt) }}</div>
+              <div class="history-cell history-first-line">{{ item.firstLine || '(空)' }}</div>
+              <div class="history-cell">
+                <button
+                  class="favorite-button"
+                  :class="item.isFavorite ? 'favorite-on' : 'favorite-off'"
+                  @click.stop="toggleFavorite(item.id)"
+                  :title="item.isFavorite ? 'お気に入り解除' : 'お気に入り登録'"
+                >
+                  ★
+                </button>
+              </div>
+              <div class="history-cell">
+                <button
+                  class="danger delete-button"
+                  @click.stop="deleteHistory(item.id)"
+                >
+                  削除
+                </button>
+              </div>
+            </div>
+          </transition-group>
+        </div>
+      </div>
+      <div v-else class="history-empty">履歴はまだありません。</div>
+    </div>
+  </div>
+
+  <script>
+    const { createApp } = Vue
+    const STORAGE_KEY = 'js-practice-runner-history'
+
+    createApp({
+      data() {
+        return {
+          initialScript: `const user = { name: 'Taro' }\nconst copy = user\ncopy.name = 'Jiro'\n\nconsole.log('user.name =', user.name)\nconsole.log('copy.name =', copy.name)\n\n'実行完了'`,
+          script: `const user = { name: 'Taro' }\nconst copy = user\ncopy.name = 'Jiro'\n\nconsole.log('user.name =', user.name)\nconsole.log('copy.name =', copy.name)\n\n'実行完了'`,
+          output: '',
+          status: '未実行',
+          historyList: [],
+          showFavoritesOnly: false,
+        }
+      },
+      mounted() {
+        this.loadHistoryList()
+      },
+      computed: {
+        filteredHistoryList() {
+          if (!this.showFavoritesOnly) return this.historyList
+          return this.historyList.filter(item => item.isFavorite)
+        },
+      },
+      methods: {
+        handleTab(e) {
+          if (e.key !== 'Tab') return
+
+          e.preventDefault()
+
+          const textarea = e.target
+          const start = textarea.selectionStart
+          const end = textarea.selectionEnd
+          const value = this.script
+          const indent = '  '
+
+          if (start === end) {
+            if (e.shiftKey) {
+              const lineStart = value.lastIndexOf('\n', start - 1) + 1
+              const beforeCursor = value.slice(lineStart, start)
+
+              if (beforeCursor.startsWith(indent)) {
+                this.script = value.slice(0, lineStart) + value.slice(lineStart + indent.length)
+
+                this.$nextTick(() => {
+                  const nextPos = Math.max(lineStart, start - indent.length)
+                  textarea.selectionStart = textarea.selectionEnd = nextPos
+                })
+              }
+              return
+            }
+
+            this.script = value.slice(0, start) + indent + value.slice(end)
+
+            this.$nextTick(() => {
+              textarea.selectionStart = textarea.selectionEnd = start + indent.length
+            })
+            return
+          }
+
+          const selectionStart = value.lastIndexOf('\n', start - 1) + 1
+          const selectionEndLineBreak = value.indexOf('\n', end)
+          const selectionEnd = selectionEndLineBreak === -1 ? value.length : selectionEndLineBreak
+          const selectedBlock = value.slice(selectionStart, selectionEnd)
+          const lines = selectedBlock.split('\n')
+
+          let nextLines
+          let startOffset = 0
+          let endOffset = 0
+
+          if (e.shiftKey) {
+            nextLines = lines.map((line, index) => {
+              if (line.startsWith(indent)) {
+                if (index === 0) startOffset -= indent.length
+                endOffset -= indent.length
+                return line.slice(indent.length)
+              }
+              if (line.startsWith(' ')) {
+                if (index === 0) startOffset -= 1
+                endOffset -= 1
+                return line.slice(1)
+              }
+              return line
+            })
+          } else {
+            nextLines = lines.map(line => indent + line)
+            startOffset += indent.length
+            endOffset += indent.length * lines.length
+          }
+
+          this.script = value.slice(0, selectionStart) + nextLines.join('\n') + value.slice(selectionEnd)
+
+          this.$nextTick(() => {
+            textarea.selectionStart = Math.max(selectionStart, start + startOffset)
+            textarea.selectionEnd = Math.max(textarea.selectionStart, end + endOffset)
+          })
+        },
+        runScript() {
+          const logs = []
+          const originalConsoleLog = console.log
+
+          console.log = (...args) => {
+            const text = args
+              .map((arg) => {
+                if (typeof arg === 'string') return arg
+                try {
+                  return JSON.stringify(arg)
+                } catch (e) {
+                  return String(arg)
+                }
+              })
+              .join(' ')
+
+            logs.push(text)
+            originalConsoleLog(...args)
+          }
+
+          try {
+            const result = eval(this.script)
+
+            let resultText
+            if (typeof result === 'string') {
+              resultText = result
+            } else {
+              try {
+                resultText = JSON.stringify(result, null, 2)
+              } catch (e) {
+                resultText = String(result)
+              }
+            }
+
+            this.output = [
+              logs.length ? '[console.log]' : '[console.log]\n(出力なし)',
+              ...(logs.length ? logs : []),
+              '',
+              '[return]',
+              String(resultText),
+            ].join('\n')
+
+            this.status = '実行成功'
+            this.saveHistory(this.script)
+          } catch (error) {
+            this.output = [
+              logs.length ? '[console.log]' : '[console.log]\n(出力なし)',
+              ...(logs.length ? logs : []),
+              '',
+              '[error]',
+              error && error.stack ? error.stack : String(error),
+            ].join('\n')
+
+            this.status = 'エラー'
+            this.saveHistory(this.script)
+          } finally {
+            console.log = originalConsoleLog
+          }
+        },
+        resetScript() {
+          this.script = this.initialScript
+        },
+        clearOutput() {
+          this.output = ''
+          this.status = '未実行'
+        },
+        saveHistory(script) {
+          const history = this.getStoredHistory()
+          const lines = script.split('\n')
+          const firstLine = (lines[0] || '').trim()
+
+          history.unshift({
+            id: Date.now().toString() + '-' + Math.random().toString(16).slice(2),
+            executedAt: new Date().toISOString(),
+            firstLine,
+            script,
+            isFavorite: false,
+          })
+
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(history))
+          this.historyList = history
+        },
+        loadHistoryList() {
+          this.historyList = this.getStoredHistory()
+        },
+        getStoredHistory() {
+          try {
+            const stored = localStorage.getItem(STORAGE_KEY)
+            if (!stored) return []
+
+            const parsed = JSON.parse(stored)
+            return Array.isArray(parsed)
+              ? parsed.map(item => ({
+                  ...item,
+                  isFavorite: Boolean(item.isFavorite),
+                }))
+              : []
+          } catch (error) {
+            return []
+          }
+        },
+        loadHistory(item) {
+          this.script = item.script
+        },
+        deleteHistory(id) {
+          const nextHistory = this.historyList.filter(item => item.id !== id)
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextHistory))
+          this.historyList = nextHistory
+        },
+        toggleFavorite(id) {
+          const nextHistory = this.historyList.map((item) => {
+            if (item.id !== id) return item
+            return {
+              ...item,
+              isFavorite: !item.isFavorite,
+            }
+          })
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(nextHistory))
+          this.historyList = nextHistory
+        },
+        formatDate(value) {
+          const date = new Date(value)
+          if (Number.isNaN(date.getTime())) return value
+
+          const yyyy = date.getFullYear()
+          const mm = String(date.getMonth() + 1).padStart(2, '0')
+          const dd = String(date.getDate()).padStart(2, '0')
+          const hh = String(date.getHours()).padStart(2, '0')
+          const mi = String(date.getMinutes()).padStart(2, '0')
+          const ss = String(date.getSeconds()).padStart(2, '0')
+
+          return `${yyyy}-${mm}-${dd} ${hh}:${mi}:${ss}`
+        },
+      },
+    }).mount('#app')
+  </script>
+</body>
+</html>
