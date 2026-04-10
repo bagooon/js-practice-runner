@@ -117,8 +117,43 @@
 
     .grid {
       display: grid;
-      grid-template-columns: 1fr 1fr;
-      gap: 16px;
+      grid-template-columns: minmax(280px, 1fr) 12px minmax(280px, 1fr);
+      gap: 8px;
+      align-items: stretch;
+    }
+
+    .split-panel {
+      min-width: 0;
+    }
+
+    .splitter {
+      display: block;
+      width: 12px;
+      min-height: 100%;
+      cursor: col-resize;
+      position: relative;
+      touch-action: none;
+      user-select: none;
+      z-index: 2;
+    }
+
+    .splitter::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 50%;
+      width: 4px;
+      transform: translateX(-50%);
+      border-radius: 999px;
+      background: #ddd;
+      transition: background 180ms ease, box-shadow 180ms ease;
+    }
+
+    .splitter:hover::before,
+    .splitter.is-active::before {
+      background: linear-gradient(180deg, #60a5fa 0%, #2563eb 100%);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
     }
 
     .history-panel {
@@ -212,6 +247,10 @@
         grid-template-columns: 1fr;
       }
 
+      .splitter {
+        display: none;
+      }
+
       .history-header,
       .history-item {
         grid-template-columns: 1.4fr minmax(0, 1fr) 64px 84px;
@@ -227,8 +266,8 @@
       <code>console.log()</code> の内容と、最後の評価結果、エラーを表示します。
     </p>
 
-    <div class="grid">
-      <div class="panel">
+    <div ref="splitGrid" class="grid" :style="gridStyle">
+      <div class="panel split-panel">
         <div class="section-title">スクリプト</div>
         <textarea
           v-model="script"
@@ -244,7 +283,14 @@
         </div>
       </div>
 
-      <div class="panel">
+      <div
+        class="splitter"
+        :class="{ 'is-active': isResizing }"
+        @pointerdown.prevent="startResize"
+        title="ドラッグして幅を変更"
+      ></div>
+
+      <div class="panel split-panel">
         <div class="section-title">結果<span class="result-type">{{ status }}</span></div>
         <div class="output">{{ output }}</div>
       </div>
@@ -315,18 +361,70 @@
           status: '未実行',
           historyList: [],
           showFavoritesOnly: false,
+          splitRatio: 0.5,
+          isResizing: false,
         }
       },
       mounted() {
         this.loadHistoryList()
+        window.addEventListener('pointermove', this.handleResize)
+        window.addEventListener('pointerup', this.stopResize)
+      },
+      beforeUnmount() {
+        window.removeEventListener('pointermove', this.handleResize)
+        window.removeEventListener('pointerup', this.stopResize)
       },
       computed: {
         filteredHistoryList() {
           if (!this.showFavoritesOnly) return this.historyList
           return this.historyList.filter(item => item.isFavorite)
         },
+        gridStyle() {
+          if (typeof window !== 'undefined' && window.innerWidth <= 800) {
+            return {}
+          }
+
+          const left = `${(this.splitRatio * 100).toFixed(2)}fr`
+          const right = `${((1 - this.splitRatio) * 100).toFixed(2)}fr`
+          return {
+            gridTemplateColumns: `minmax(280px, ${left}) 12px minmax(280px, ${right})`,
+          }
+        },
       },
       methods: {
+        startResize(e) {
+          if (window.innerWidth <= 800) return
+
+          this.isResizing = true
+          document.body.style.cursor = 'col-resize'
+          document.body.style.userSelect = 'none'
+
+          if (e.currentTarget && e.pointerId != null && e.currentTarget.setPointerCapture) {
+            e.currentTarget.setPointerCapture(e.pointerId)
+          }
+
+          this.updateSplitRatioFromEvent(e)
+        },
+        handleResize(e) {
+          if (!this.isResizing) return
+          this.updateSplitRatioFromEvent(e)
+          if (e.cancelable) {
+            e.preventDefault()
+          }
+        },
+        stopResize() {
+          this.isResizing = false
+          document.body.style.cursor = ''
+          document.body.style.userSelect = ''
+        },
+        updateSplitRatioFromEvent(e) {
+          const grid = this.$refs.splitGrid
+          if (!grid) return
+
+          const rect = grid.getBoundingClientRect()
+          const rawRatio = (e.clientX - rect.left) / rect.width
+          this.splitRatio = Math.min(0.75, Math.max(0.25, rawRatio))
+        },
         handleTab(e) {
           if (e.key !== 'Tab') return
 
